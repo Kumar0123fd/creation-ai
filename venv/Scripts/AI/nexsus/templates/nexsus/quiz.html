@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Quiz — Nexsus Study Partner</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
+  {% load static %}
+  <link rel="stylesheet" href="{% static 'nexsus/css/style.css' %}" />
+</head>
+<body>
+  {% csrf_token %}
+
+  <nav class="navbar navbar-dark bg-black border-bottom border-secondary px-3 py-2">
+    <a href="/" class="navbar-brand fw-bold text-info">Nexsus Study Partner</a>
+    <div class="d-flex align-items-center gap-2">
+      <span id="scoreBadge" class="badge bg-dark text-info border border-info px-3 py-2">
+        Total Score: 0 / 0
+      </span>
+      <a href="/" class="btn btn-sm btn-outline-light">
+        <i class="bi bi-arrow-left"></i> Back to Home
+      </a>
+    </div>
+  </nav>
+
+  <main class="container py-4" style="max-width: 760px;">
+    <div class="feature-box">
+      <h4 class="text-warning mb-1"><i class="bi bi-question-circle-fill me-1"></i> AI 10-Question Quiz</h4>
+      <p class="text-secondary small mb-3">
+        Type a topic, tick checkboxes as you move through questions, and validate all answers at the end.
+      </p>
+
+      <!-- Topic Input & Start Button -->
+      <div class="row g-2 mb-3">
+        <div class="col-12 col-sm-7">
+          <input
+            id="topicInput"
+            type="text"
+            class="form-control bg-dark text-light border-secondary"
+            placeholder="Type a topic (e.g., Python Loops, SQL, HTML)..."
+          />
+        </div>
+        <div class="col-6 col-sm-2">
+          <select id="quizLang" class="form-select bg-dark text-light border-secondary">
+            <option value="English">English</option>
+            <option value="Tamil">Tamil</option>
+            <option value="Hindi">Hindi</option>
+          </select>
+        </div>
+        <div class="col-6 col-sm-3 d-grid">
+          <button id="generateBtn" type="button" class="btn btn-warning text-dark fw-bold" onclick="startQuiz()">
+            Start Quiz
+          </button>
+        </div>
+      </div>
+
+      <div id="quizError" class="alert alert-danger py-2 small d-none"></div>
+
+      <!-- Question Box -->
+      <div id="quizCard" class="p-3 rounded bg-dark border border-secondary d-none">
+        <div class="d-flex justify-content-between align-items-center mb-2">
+          <span id="quizTopicLabel" class="small text-info fw-bold"></span>
+          <span id="questionCounter" class="badge bg-secondary">Question 1 of 10</span>
+        </div>
+
+        <h6 id="questionText" class="text-light mb-3"></h6>
+
+        <div id="optionsList" class="d-flex flex-column gap-2 mb-3"></div>
+
+        <div class="d-flex flex-wrap gap-2">
+          <button id="prevBtn" type="button" class="btn btn-outline-secondary" onclick="prevQuestion()">
+            Previous
+          </button>
+          <button id="nextBtn" type="button" class="btn btn-warning text-dark fw-bold" onclick="nextQuestion()">
+            Next Question
+          </button>
+        </div>
+      </div>
+
+      <!-- Final Stats & Answer Review Box -->
+      <div id="statsCard" class="p-4 rounded bg-dark border border-info d-none">
+        <div class="text-center mb-3">
+          <h5 class="text-info fw-bold mb-1">Quiz Finished — Final Results</h5>
+          <p id="statsTopic" class="text-secondary small mb-2"></p>
+          <p id="statsSummary" class="fs-6 text-light fw-semibold mb-3"></p>
+          <button type="button" class="btn btn-warning text-dark fw-bold" onclick="startQuiz()">
+            Try Another 10 Questions
+          </button>
+        </div>
+
+        <div id="reviewList" class="d-flex flex-column gap-2 mt-3"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    let questionsList = [];
+    let selectedAnswers = [];
+    let currentIndex = 0;
+    let currentTopic = "";
+
+    function getCsrfToken() {
+      const tokenInput = document.querySelector("[name=csrfmiddlewaretoken]");
+      return tokenInput ? tokenInput.value : "";
+    }
+
+    function updateScoreBadge(right, total) {
+      const badge = document.getElementById("scoreBadge");
+      if (badge) {
+        badge.textContent = "Total Score: " + (right || 0) + " / " + (total || 0);
+      }
+    }
+
+    async function loadSavedScore() {
+      const response = await fetch("/api/quiz-stats/");
+      if (!response.ok) return;
+      const data = await response.json();
+      updateScoreBadge(data.right_count, data.total_count);
+    }
+
+    function showError(message) {
+      const errorBox = document.getElementById("quizError");
+      errorBox.textContent = message;
+      errorBox.classList.remove("d-none");
+    }
+
+    function hideError() {
+      const errorBox = document.getElementById("quizError");
+      errorBox.textContent = "";
+      errorBox.classList.add("d-none");
+    }
+
+    function saveCurrentSelection() {
+      const checkedBox = document.querySelector(".quiz-checkbox:checked");
+      selectedAnswers[currentIndex] = checkedBox ? checkedBox.value : "";
+    }
+
+    function handleCheckboxChange(clickedBox) {
+      const allBoxes = document.querySelectorAll(".quiz-checkbox");
+      allBoxes.forEach(function (box) {
+        if (box !== clickedBox) {
+          box.checked = false;
+        }
+      });
+      saveCurrentSelection();
+    }
+
+    function showQuestion(index) {
+      const q = questionsList[index];
+      if (!q) return;
+
+      currentIndex = index;
+      const savedChoice = selectedAnswers[index] || "";
+
+      document.getElementById("quizTopicLabel").textContent = "Topic: " + currentTopic;
+      document.getElementById("questionCounter").textContent =
+        "Question " + (index + 1) + " of " + questionsList.length;
+      document.getElementById("questionText").textContent = q.question;
+
+      const optionsList = document.getElementById("optionsList");
+      optionsList.innerHTML = "";
+
+      q.options.forEach(function (optionText) {
+        const label = document.createElement("label");
+        label.className =
+          "form-check d-flex align-items-center gap-2 p-2 rounded border border-secondary bg-black m-0";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.className = "form-check-input quiz-checkbox m-0";
+        checkbox.value = optionText;
+        checkbox.checked = savedChoice === optionText;
+        checkbox.onchange = function () {
+          handleCheckboxChange(checkbox);
+        };
+
+        const span = document.createElement("span");
+        span.className = "small text-light";
+        span.textContent = optionText;
+
+        label.appendChild(checkbox);
+        label.appendChild(span);
+        optionsList.appendChild(label);
+      });
+
+      const prevBtn = document.getElementById("prevBtn");
+      prevBtn.disabled = index === 0;
+
+      const nextBtn = document.getElementById("nextBtn");
+      if (index === questionsList.length - 1) {
+        nextBtn.textContent = "Validate & Show Final Stats";
+      } else {
+        nextBtn.textContent = "Next Question";
+      }
+    }
+
+    async function validateAllAndShowStats() {
+      saveCurrentSelection();
+      hideError();
+
+      const nextBtn = document.getElementById("nextBtn");
+      nextBtn.disabled = true;
+      nextBtn.textContent = "Validating...";
+
+      const items = questionsList.map(function (q, idx) {
+        return {
+          question: q.question + "\n" + q.options.join("\n"),
+          answer: selectedAnswers[idx] || "",
+        };
+      });
+
+      const language = document.getElementById("quizLang").value;
+
+      try {
+        const response = await fetch("/api/quiz-submit-all/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": getCsrfToken(),
+          },
+          body: JSON.stringify({
+            topic: currentTopic,
+            language: language,
+            items: items,
+          }),
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          showError(data.error || "Could not validate answers.");
+          return;
+        }
+
+        document.getElementById("quizCard").classList.add("d-none");
+        document.getElementById("statsCard").classList.remove("d-none");
+
+        document.getElementById("statsTopic").textContent = "Topic: " + currentTopic;
+        document.getElementById("statsSummary").textContent =
+          "Correct: " +
+          data.correct_count +
+          " | Wrong: " +
+          data.wrong_count +
+          " | Unanswered: " +
+          data.unanswered_count;
+
+        const reviewList = document.getElementById("reviewList");
+        reviewList.innerHTML = "";
+
+        (data.details || []).forEach(function (item) {
+          const card = document.createElement("div");
+          card.className = item.is_right
+            ? "p-2 rounded border border-success bg-black small"
+            : "p-2 rounded border border-danger bg-black small";
+
+          const title = document.createElement("div");
+          title.className = item.is_right ? "fw-bold text-success" : "fw-bold text-danger";
+          title.textContent = "Q" + item.number + ": " + (item.is_right ? "Correct" : "Wrong");
+
+          const picked = document.createElement("div");
+          picked.className = "text-light";
+          picked.textContent = "Your Answer: " + item.selected;
+
+          const note = document.createElement("div");
+          note.className = "text-secondary mt-1";
+          note.style.whiteSpace = "pre-wrap";
+          note.textContent = item.feedback;
+
+          card.appendChild(title);
+          card.appendChild(picked);
+          card.appendChild(note);
+          reviewList.appendChild(card);
+        });
+
+        updateScoreBadge(data.right_count, data.total_count);
+      } catch (err) {
+        showError("Could not connect to server.");
+      } finally {
+        nextBtn.disabled = false;
+        nextBtn.textContent = "Validate & Show Final Stats";
+      }
+    }
+
+    async function startQuiz() {
+      hideError();
+
+      const topicInput = document.getElementById("topicInput");
+      const topic = topicInput.value.trim();
+      const language = document.getElementById("quizLang").value;
+
+      if (!topic) {
+        showError("Please type a topic first.");
+        return;
+      }
+
+      const btn = document.getElementById("generateBtn");
+      btn.disabled = true;
+      btn.textContent = "Loading...";
+
+      document.getElementById("statsCard").classList.add("d-none");
+
+      try {
+        const response = await fetch("/api/quiz-generate/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-CSRFToken": getCsrfToken(),
+          },
+          body: JSON.stringify({ topic: topic, language: language }),
+        });
+
+        const data = await response.json();
+        if (!response.ok) {
+          showError(data.error || "Could not load quiz.");
+          return;
+        }
+
+        questionsList = data.questions || [];
+        selectedAnswers = new Array(questionsList.length).fill("");
+        currentTopic = data.topic;
+
+        document.getElementById("quizCard").classList.remove("d-none");
+        showQuestion(0);
+      } catch (err) {
+        showError("Could not connect to server.");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Start Quiz";
+      }
+    }
+
+    function prevQuestion() {
+      saveCurrentSelection();
+      hideError();
+      if (currentIndex > 0) {
+        showQuestion(currentIndex - 1);
+      }
+    }
+
+    function nextQuestion() {
+      saveCurrentSelection();
+      hideError();
+      if (currentIndex + 1 < questionsList.length) {
+        showQuestion(currentIndex + 1);
+      } else {
+        validateAllAndShowStats();
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", function () {
+      loadSavedScore();
+      const topicInput = document.getElementById("topicInput");
+      if (topicInput) {
+        topicInput.addEventListener("keydown", function (event) {
+          if (event.key === "Enter") {
+            startQuiz();
+          }
+        });
+      }
+    });
+  </script>
+</body>
+</html>

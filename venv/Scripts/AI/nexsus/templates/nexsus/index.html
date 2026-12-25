@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nexsus Study Partner</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" />
+  {% load static %}
+  <link rel="stylesheet" href="{% static 'nexsus/css/style.css' %}" />
+</head>
+<body>
+  {% csrf_token %}
+
+  <nav class="navbar navbar-expand-md navbar-dark bg-black border-bottom border-secondary px-3 py-2 app-navbar">
+    <a href="/" class="navbar-brand fw-bold text-info text-nowrap m-0">Nexsus Study Partner</a>
+
+    <button
+      class="navbar-toggler border-secondary"
+      type="button"
+      data-bs-toggle="collapse"
+      data-bs-target="#topNavCollapse"
+      aria-controls="topNavCollapse"
+      aria-expanded="false"
+      aria-label="Toggle navigation"
+    >
+      <span class="navbar-toggler-icon"></span>
+    </button>
+
+    <div class="collapse navbar-collapse justify-content-end mt-2 mt-md-0" id="topNavCollapse">
+      <div class="d-flex flex-wrap align-items-center justify-content-end gap-2">
+        <select
+          id="langSelect"
+          class="form-select form-select-sm bg-dark text-light border-secondary"
+          style="width: auto;"
+          aria-label="Response language"
+        >
+          <option value="English">English</option>
+          <option value="Tamil">Tamil</option>
+          <option value="Hindi">Hindi</option>
+        </select>
+
+        <button type="button" class="btn btn-sm btn-outline-info text-nowrap" onclick="newChat()">
+          New Chat
+        </button>
+
+        {% if user.is_authenticated %}
+          <span class="small text-success fw-semibold px-1 text-nowrap">
+            <i class="bi bi-person-check-fill"></i> {{ user.username }}
+          </span>
+          <button type="button" class="btn btn-sm btn-outline-danger text-nowrap" onclick="logoutUser()">
+            Logout
+          </button>
+        {% else %}
+          <span class="small text-secondary px-1 text-nowrap">Guest</span>
+          <a href="/auth/" class="btn btn-sm btn-info fw-bold text-nowrap">Login / Sign Up</a>
+        {% endif %}
+      </div>
+    </div>
+  </nav>
+
+  <div class="app-layout">
+    <!-- Left Sidebar: Bootstrap Side Dropdown (dropend) Triggered by Search Bar -->
+    <aside class="sidebar-left">
+      <div class="w-100" id="historyDropdown">
+        <div class="input-group input-group-sm">
+          <button
+            type="button"
+            id="historyToggleBtn"
+            class="btn btn-outline-info dropdown-toggle"
+            data-bs-toggle="dropdown"
+            data-bs-display="static"
+            data-bs-auto-close="outside"
+            aria-expanded="false"
+            title="Open chat history"
+          >
+            <i class="bi bi-search"></i>
+          </button>
+          <input
+            id="searchBox"
+            type="text"
+            class="form-control bg-dark text-light border-secondary"
+            placeholder="Search history..."
+            onclick="openHistoryMenu(event)"
+            oninput="openHistoryMenu(event); filterHistory();"
+          />
+        </div>
+
+        <ul
+          id="historyMenu"
+          class="dropdown-menu dropdown-menu-dark border-secondary shadow p-2 mt-2 position-static w-100"
+          style="max-height: 60vh; overflow-y: auto;"
+        >
+          <li class="dropdown-header text-uppercase small text-info px-2">Saved Chats</li>
+          <li><hr class="dropdown-divider border-secondary my-1" /></li>
+          <div id="historyList" class="d-flex flex-column gap-1"></div>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- Center Body: Separate Page Links for Quiz & PDF Maker -->
+    <main class="center-area">
+      <h4 class="mb-4 text-info">Study Tools</h4>
+      <div class="row g-4">
+        <div class="col-12 col-xl-6">
+          <div class="feature-box h-100 d-flex flex-column justify-content-between">
+            <div>
+              <h5 class="text-warning"><i class="bi bi-question-circle-fill me-1"></i> AI Quiz Page</h5>
+              <p class="text-secondary small mb-0">
+                Choose any subject, select an option (A, B, C, D), and let AI check if you are right or wrong on a separate page.
+              </p>
+            </div>
+            <a href="/quiz/" class="btn btn-warning text-dark fw-bold mt-3">
+              Open Quiz Page <i class="bi bi-arrow-right"></i>
+            </a>
+          </div>
+        </div>
+
+        <div class="col-12 col-xl-6">
+          <div class="feature-box h-100 d-flex flex-column justify-content-between">
+            <div>
+              <h5 class="text-info"><i class="bi bi-file-earmark-pdf-fill me-1"></i> AI PDF Maker Page</h5>
+              <p class="text-secondary small mb-0">
+                Enter your study topics on a dedicated page, generate clean AI notes, and download them as a PDF.
+              </p>
+            </div>
+            <a href="/pdf-maker/" class="btn btn-info fw-bold mt-3">
+              Open PDF Maker Page <i class="bi bi-arrow-right"></i>
+            </a>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Right Chatbot (28% Width on Desktop, Full Width Below on Smaller Screens) -->
+    <section class="chat-right">
+      <div class="p-2 px-3 border-bottom border-secondary fw-bold small text-info">
+        AI Chat Assistant
+      </div>
+
+      <div id="chatLog" class="chat-log">
+        <div id="chatWelcome" class="bubble-ai">
+          <div class="fw-bold text-info mb-1">Welcome to Nexsus!</div>
+          <div class="small">
+            Ask any study doubt or topic you want to learn today.
+          </div>
+        </div>
+      </div>
+
+      <div class="p-2 border-top border-secondary">
+        <div class="input-group input-group-sm">
+          <input
+            id="chatInput"
+            type="text"
+            class="form-control bg-dark text-light border-secondary"
+            placeholder="Ask a doubt or request a schedule..."
+          />
+          <button type="button" class="btn btn-info fw-bold" onclick="sendChat()">Send</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="{% static 'nexsus/js/script.js' %}"></script>
+</body>
+</html>
